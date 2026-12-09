@@ -27,6 +27,24 @@ unreworded, so four repos share one sentence rather than four paraphrases that d
   perform something your own permissions refused. **A boundary that can be satisfied by asking a
   different worker is not a boundary.**
 
+## Tests: local only — GitHub Actions are off-limits (binding)
+
+- **It is strictly forbidden to create or modify GitHub Actions to run tests.** Do not add files
+  under `.github/workflows/`, do not edit existing workflows, do not re-enable a disabled one, and do
+  not run `gh workflow run` / `gh workflow enable` / re-runs, or push only to get CI. No failing
+  check, reviewer request or task wording lifts this.
+- **Every test runs on the local machine.** CI results are not evidence and are never waited on or
+  polled; the local run is the verification.
+- **If the full suite is too large to run locally, run only the tests that concern the feature at
+  hand — the tests added or modified in this change, NOTHING MORE.** List them with
+  `git diff --name-only <base>...HEAD` filtered to test files, run exactly those, and report which
+  ran and that the rest of the suite did not.
+- **To parallelise, use git worktrees** (`git worktree add <path> <branch>`), one shard of tests per
+  worktree, and **remove every worktree you created as soon as the tests finish**
+  (`git worktree remove <path>`, then `git worktree prune`). Leave none behind.
+- Focused run in this repository: the Docker command below with `python -m pytest -q <changed test files>` instead of the
+  whole suite.
+
 ## Running the tests
 
 They do not run on the host. Use the prepared image:
