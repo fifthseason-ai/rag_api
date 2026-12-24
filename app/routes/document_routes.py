@@ -1174,8 +1174,9 @@ def get_cached_query_embedding(query: str):
 def _to_langchain_filter(filters: dict) -> dict:
     """Convert a plain {key: value} filter into LangChain PGVector syntax.
 
-    Scalar values become {"$eq": value}; list/tuple values become {"$in": [...]}.
-    None values are dropped.
+    Every value becomes {"$in": [...]}, a scalar as a list of one. LangChain renders "$eq" as
+    jsonb_path_match(), which no index can serve, and "$in" as cmetadata->>'key' IN (...), which the
+    expression indexes on file_id and user_id do serve. None values are dropped.
     """
     lc_filter: dict = {}
     for key, value in filters.items():
@@ -1184,7 +1185,7 @@ def _to_langchain_filter(filters: dict) -> dict:
         if isinstance(value, (list, tuple, set)):
             lc_filter[key] = {"$in": list(value)}
         else:
-            lc_filter[key] = {"$eq": value}
+            lc_filter[key] = {"$in": [value]}
     return lc_filter
 
 

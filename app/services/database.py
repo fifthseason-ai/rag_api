@@ -25,7 +25,7 @@ async def ensure_vector_indexes():
     Runs at startup. Idempotent — safe to call repeatedly.
     Operations:
       1. B-tree index on custom_id.
-      2. Expression index on (cmetadata->>'file_id').
+      2. Expression indexes on (cmetadata->>'file_id') and (cmetadata->>'user_id').
       3. DDL migration: JSON -> JSONB for cmetadata (skipped if already JSONB).
       4. GIN index (jsonb_path_ops) on cmetadata for containment queries.
     """
@@ -52,6 +52,20 @@ async def ensure_vector_indexes():
             ON {table_name} ((cmetadata->>'file_id'));
         """
         )
+
+        # Expression index for (cmetadata->>'user_id'): the owner or knowledge base every search is
+        # scoped to. Without it each search reads the whole table. Every worker runs this at startup,
+        # so the lock makes the others wait for the one build instead of racing it.
+        async with conn.transaction():
+            await conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtext('langchain_pg_embedding_user_id_index'))"
+            )
+            await conn.execute(
+                f"""
+                CREATE INDEX IF NOT EXISTS idx_{table_name}_user_id
+                ON {table_name} ((cmetadata->>'user_id'));
+            """
+            )
 
         # Migrate cmetadata from JSON to JSONB (idempotent — skipped if already JSONB).
         # Rollback: ALTER TABLE langchain_pg_embedding ALTER COLUMN cmetadata TYPE JSON USING cmetadata::json;
