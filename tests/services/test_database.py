@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import asynccontextmanager
 
 import pytest
 from app.services.database import ensure_vector_indexes, PSQLDatabase
@@ -16,6 +17,12 @@ class CapturingConnection:
     async def execute(self, query):
         self.statements.append(query)
         return "Executed"
+
+    @asynccontextmanager
+    async def transaction(self):
+        self.statements.append("BEGIN")
+        yield
+        self.statements.append("COMMIT")
 
 
 class CapturingAcquire:
@@ -84,3 +91,15 @@ def test_ensure_vector_indexes_gin_index(monkeypatch):
     gin_stmt = next(s for s in conn.statements if "ix_cmetadata_gin" in s)
     assert "jsonb_path_ops" in gin_stmt
     assert "USING gin" in gin_stmt
+
+
+def test_the_owner_index_is_built_once_under_a_lock(monkeypatch):
+    """The four workers start together: the lock and the build must share one transaction."""
+    statements = _run_with_captured_conn(monkeypatch).statements
+    start = statements.index("BEGIN")
+    end = statements.index("COMMIT")
+    block = statements[start + 1 : end]
+    assert len(block) == 2
+    assert "pg_advisory_xact_lock" in block[0]
+    assert "CREATE INDEX IF NOT EXISTS idx_langchain_pg_embedding_user_id" in block[1]
+    assert "((cmetadata->>'user_id'))" in block[1]
