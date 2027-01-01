@@ -1167,6 +1167,8 @@ async def delete_documents(
 
 # The embedding function is wrapped with the Redis cache in app.config, so
 # embed_query transparently caches results.
+# It blocks on the cache and the provider, so an async route calls it through
+# asyncio.to_thread: on the event loop, every other request would wait for it.
 def get_cached_query_embedding(query: str):
     return vector_store.embedding_function.embed_query(query)
 
@@ -1565,7 +1567,7 @@ async def query_embeddings_by_file_id(
     authorized_documents = []
 
     try:
-        embedding = get_cached_query_embedding(body.query)
+        embedding = await asyncio.to_thread(get_cached_query_embedding, body.query)
 
         documents = await _retrieve_documents(
             request,
@@ -1625,7 +1627,7 @@ async def query_embeddings_by_entity_id(
         entity_id, body.query, body.k, body.args
     )
     try:
-        embedding = get_cached_query_embedding(body.query)
+        embedding = await asyncio.to_thread(get_cached_query_embedding, body.query)
 
         documents = await _retrieve_documents(
             request,
@@ -3981,7 +3983,7 @@ async def query_embeddings_by_file_ids(request: Request, body: QueryMultipleBody
     ent = _require_action(request, "read")
     try:
         # Get the embedding of the query text
-        embedding = get_cached_query_embedding(body.query)
+        embedding = await asyncio.to_thread(get_cached_query_embedding, body.query)
 
         filters = {"file_id": body.file_ids, "user_id": list(ent["entity_ids"])}
 
